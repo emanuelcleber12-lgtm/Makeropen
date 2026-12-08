@@ -77,6 +77,9 @@ jobs:
           MRUBY_INCLUDE: mruby/include
           MRUBY_LIB_DIR: mruby/build/android-arm64/lib
         run: |
+          unset ANDROID_HOME ANDROID_SDK_ROOT
+          echo "NDK em uso: $ANDROID_NDK_ROOT"
+          ls "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/"
           scons platform=android arch=arm64 target=template_release -j4
           ls -la bin
 
