@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - 'gdextension/rgss3_ruby/**'
+      - 'gdextension.zip'
 
 jobs:
   build-android-arm64:
@@ -73,14 +74,13 @@ jobs:
       - name: Build GDExtension Android arm64
         working-directory: gdextension/rgss3_ruby
         env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
           ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
           MRUBY_INCLUDE: mruby/include
           MRUBY_LIB_DIR: mruby/build/android-arm64/lib
         run: |
-          unset ANDROID_HOME ANDROID_SDK_ROOT
           echo "NDK em uso: $ANDROID_NDK_ROOT"
-          ls "$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/"
-          scons platform=android arch=arm64 target=template_release -j4
+          scons platform=android arch=arm64 target=template_release ANDROID_HOME="$ANDROID_HOME" ANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" -j4
           ls -la bin
 
       - name: Make debug copy with the right name
