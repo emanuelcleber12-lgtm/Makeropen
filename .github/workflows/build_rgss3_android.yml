@@ -79,8 +79,9 @@ jobs:
           MRUBY_INCLUDE: mruby/include
           MRUBY_LIB_DIR: mruby/build/android-arm64/lib
         run: |
-          echo "NDK em uso: $ANDROID_NDK_ROOT"
-          scons platform=android arch=arm64 target=template_release ANDROID_HOME="$ANDROID_HOME" ANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" -j4
+          mkdir -p "$ANDROID_HOME/ndk"
+          ln -sfn "$ANDROID_NDK_ROOT" "$ANDROID_HOME/ndk/23.2.8568313"
+          scons platform=android arch=arm64 target=template_release -j4
           ls -la bin
 
       - name: Make debug copy with the right name
