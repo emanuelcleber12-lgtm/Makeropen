@@ -52,6 +52,7 @@ jobs:
             archiver.command = "#{ndk}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
             conf.cc.flags << "-fPIC"
             conf.gembox "default"
+            conf.gems.delete_if { |g| g.name == "mruby-cmath" || g.name.start_with?("mruby-bin-") }
             conf.gem core: "mruby-eval"
           end
           EOF
