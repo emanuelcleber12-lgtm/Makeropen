@@ -30,6 +30,8 @@ jobs:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
           ARCH: linux-x86_64
         run: |
+          sudo mkdir -p /var/lib/gems/3.1.0
+          sudo chmod -R 777 /var/lib/gems
           git clone --depth 1 https://github.com/BookerRues9/mkxp-z-android-reworked.git mkxpz
           cd mkxpz/app/jni
           chmod +x get_deps.sh
