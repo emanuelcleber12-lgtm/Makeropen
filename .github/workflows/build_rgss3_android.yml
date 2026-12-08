@@ -5,7 +5,6 @@ on:
   push:
     paths:
       - 'gdextension/rgss3_ruby/**'
-      - 'gdextension.zip'
 
 jobs:
   build-android-arm64:
@@ -28,7 +27,7 @@ jobs:
         with:
           ndk-version: r26d
 
-      - name: Install SCons & Ninja
+      - name: Install SCons
         run: |
           python3 -m pip install --upgrade pip scons
 
@@ -37,6 +36,12 @@ jobs:
         run: |
           git clone --depth 1 -b 4.4 https://github.com/godotengine/godot-cpp.git
           git clone --depth 1 -b 3.3.0 https://github.com/mruby/mruby.git
+
+      - name: Fix C++ error in rgss3_runtime.cpp
+        working-directory: gdextension/rgss3_ruby
+        run: |
+          sed -i 's/p_title + ": " + String::utf8/p_title + String(": ") + String::utf8/' src/rgss3_runtime.cpp
+          grep -n 'p_title + ' src/rgss3_runtime.cpp || true
 
       - name: Build mruby for Android arm64
         working-directory: gdextension/rgss3_ruby/mruby
@@ -47,16 +52,23 @@ jobs:
           MRuby::CrossBuild.new("android-arm64") do |conf|
             toolchain :clang
             ndk = ENV["ANDROID_NDK_HOME"]
-            cc.command = "#{ndk}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
-            cxx.command = "#{ndk}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang++"
-            archiver.command = "#{ndk}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar"
+            bin = "#{ndk}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+            conf.cc.command = "#{bin}/aarch64-linux-android24-clang"
+            conf.cxx.command = "#{bin}/aarch64-linux-android24-clang++"
+            conf.linker.command = "#{bin}/aarch64-linux-android24-clang"
+            conf.archiver.command = "#{bin}/llvm-ar"
             conf.cc.flags << "-fPIC"
-            conf.gembox "default"
-            conf.gems.delete_if { |g| g.name == "mruby-cmath" || g.name.start_with?("mruby-bin-") }
+            conf.cxx.flags << "-fPIC"
+            conf.gembox "stdlib"
+            conf.gembox "stdlib-ext"
+            conf.gembox "stdlib-io"
+            conf.gembox "metaprog"
+            conf.gem core: "mruby-math"
             conf.gem core: "mruby-eval"
           end
           EOF
-          MRUBY_CONFIG=build_config/android_arm64.rb rake
+          MRUBY_CONFIG=build_config/android_arm64.rb rake -j4
+          ls -la build/android-arm64/lib
 
       - name: Build GDExtension Android arm64
         working-directory: gdextension/rgss3_ruby
@@ -66,6 +78,13 @@ jobs:
           MRUBY_LIB_DIR: mruby/build/android-arm64/lib
         run: |
           scons platform=android arch=arm64 target=template_release -j4
+          ls -la bin
+
+      - name: Make debug copy with the right name
+        working-directory: gdextension/rgss3_ruby/bin
+        run: |
+          cp librgss3_ruby.android.template_release.arm64.so librgss3_ruby.android.template_debug.arm64.so
+          ls -la
 
       - name: Upload compiled .so
         uses: actions/upload-artifact@v4
