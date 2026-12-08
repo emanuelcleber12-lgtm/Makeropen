@@ -1,97 +1,46 @@
-name: Build RGSS3 Ruby GDExtension (Android & Linux)
+name: Build MKXP-Z + CRuby (Android arm64)
 
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'gdextension/rgss3_ruby/**'
-      - 'gdextension.zip'
 
 jobs:
-  build-android-arm64:
+  build-mkxp-arm64:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Unzip gdextension.zip if present
+      - name: Install build tools
         run: |
-          if [ -f gdextension.zip ]; then unzip -q -o gdextension.zip; fi
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake autoconf automake libtool pkg-config bison xxd ruby git wget unzip
 
-      - name: Setup Ruby & Rake (for mruby)
-        uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: '3.2'
-
-      - name: Setup Android NDK
+      - name: Setup Android NDK r25c
         uses: nttld/setup-ndk@v1
         id: setup-ndk
         with:
-          ndk-version: r26d
+          ndk-version: r25c
 
-      - name: Install SCons
+      - name: Clone mkxp-z-android-reworked
         run: |
-          python3 -m pip install --upgrade pip scons
+          git clone --depth 1 https://github.com/BookerRues9/mkxp-z-android-reworked.git mkxpz
 
-      - name: Clone godot-cpp & mruby
-        working-directory: gdextension/rgss3_ruby
-        run: |
-          git clone --depth 1 -b 4.4 https://github.com/godotengine/godot-cpp.git
-          git clone --depth 1 -b 3.3.0 https://github.com/mruby/mruby.git
-
-      - name: Fix C++ error in rgss3_runtime.cpp
-        working-directory: gdextension/rgss3_ruby
-        run: |
-          sed -i 's/p_title + ": " + String::utf8/p_title + String(": ") + String::utf8/' src/rgss3_runtime.cpp
-          grep -n 'p_title + ' src/rgss3_runtime.cpp || true
-
-      - name: Build mruby for Android arm64
-        working-directory: gdextension/rgss3_ruby/mruby
+      - name: Build dependencies & mkxp-z (arm64-v8a)
+        working-directory: mkxpz/app/jni
         env:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          ARCH: linux-x86_64
         run: |
-          cat << 'EOF' > build_config/android_arm64.rb
-          MRuby::CrossBuild.new("android-arm64") do |conf|
-            toolchain :clang
-            ndk = ENV["ANDROID_NDK_HOME"]
-            bin = "#{ndk}/toolchains/llvm/prebuilt/linux-x86_64/bin"
-            conf.cc.command = "#{bin}/aarch64-linux-android24-clang"
-            conf.cxx.command = "#{bin}/aarch64-linux-android24-clang++"
-            conf.linker.command = "#{bin}/aarch64-linux-android24-clang"
-            conf.archiver.command = "#{bin}/llvm-ar"
-            conf.cc.flags << "-fPIC"
-            conf.cxx.flags << "-fPIC"
-            conf.gembox "stdlib"
-            conf.gembox "stdlib-ext"
-            conf.gembox "stdlib-io"
-            conf.gembox "metaprog"
-            conf.gem core: "mruby-math"
-            conf.gem core: "mruby-eval"
-          end
-          EOF
-          MRUBY_CONFIG=build_config/android_arm64.rb rake -j4
-          ls -la build/android-arm64/lib
+          chmod +x get_deps.sh
+          ./get_deps.sh
+          (cd mkxp-z && chmod +x make_xxd.sh && ./make_xxd.sh)
+          make ABI=arm64-v8a -j4
 
-      - name: Build GDExtension Android arm64
-        working-directory: gdextension/rgss3_ruby
-        env:
-          ANDROID_HOME: /usr/local/lib/android/sdk
-          ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
-          MRUBY_INCLUDE: mruby/include
-          MRUBY_LIB_DIR: mruby/build/android-arm64/lib
+      - name: Collect compiled .so libraries
         run: |
-          mkdir -p "$ANDROID_HOME/ndk"
-          ln -sfn "$ANDROID_NDK_ROOT" "$ANDROID_HOME/ndk/23.2.8568313"
-          scons platform=android arch=arm64 target=template_release -j4
-          ls -la bin
+          mkdir -p out_libs
+          find mkxpz/app -name "*.so" -exec cp {} out_libs/ \;
+          ls -lh out_libs/
 
-      - name: Make debug copy with the right name
-        working-directory: gdextension/rgss3_ruby/bin
-        run: |
-          cp librgss3_ruby.android.template_release.arm64.so librgss3_ruby.android.template_debug.arm64.so
-          ls -la
-
-      - name: Upload compiled .so
+      - name: Upload mkxp-z arm64 libraries
         uses: actions/upload-artifact@v4
         with:
-          name: librgss3_ruby-android-arm64
-          path: gdextension/rgss3_ruby/bin/*.so
+          name: mkxp-z-android-arm64-libs
+          path: out_libs/*.so
