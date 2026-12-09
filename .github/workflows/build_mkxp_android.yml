@@ -41,6 +41,12 @@ jobs:
           (cd mkxp-z && chmod +x make_xxd.sh && ./make_xxd.sh)
           make ABI=arm64-v8a -j4
 
+      - name: Extract gdextension_cruby.zip if present
+        run: |
+          if [ -f gdextension_cruby.zip ]; then
+            unzip -o gdextension_cruby.zip
+          fi
+
       - name: Locate libruby.so and CRuby headers
         run: |
           RUBY_H=$(find mkxpz/app/jni -type f -path "*include/ruby-3.1.0/ruby.h" | head -1)
@@ -49,7 +55,7 @@ jobs:
           CFG=$(find "$RUBY_INC" -type f -path "*/ruby/config.h" | head -1)
           if [ -z "$CFG" ]; then echo "config.h do Ruby nao encontrado"; exit 1; fi
           RUBY_ARCH_INC=$(dirname "$(dirname "$CFG")")
-          RUBY_SO=$(find mkxpz/app/jni -type f -name "libruby.so" | head -1)
+          RUBY_SO=$(find mkxpz/app/jni \( -type f -o -type l \) \( -name "libruby.so" -o -name "libruby.so.3.1.7" \) | head -1)
           if [ -z "$RUBY_SO" ]; then echo "libruby.so nao encontrado"; exit 1; fi
           mkdir -p gdextension/rgss3_ruby/bin
           cp -L "$RUBY_SO" gdextension/rgss3_ruby/bin/libruby.so
