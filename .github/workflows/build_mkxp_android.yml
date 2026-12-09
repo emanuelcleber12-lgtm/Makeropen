@@ -4,14 +4,10 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-cruby-gdext:
+  build-android-arm64:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Unzip gdextension_cruby.zip
-        run: |
-          if [ -f gdextension_cruby.zip ]; then unzip -q -o gdextension_cruby.zip; fi
 
       - name: Install build tools
         run: |
@@ -19,51 +15,77 @@ jobs:
           sudo apt-get install -y build-essential cmake autoconf automake libtool pkg-config bison xxd ruby git wget unzip
           python3 -m pip install --upgrade pip scons
 
+      - name: Make host gem dir writable (needed by CRuby install step)
+        run: |
+          sudo mkdir -p /var/lib/gems
+          sudo chown -R "$USER" /var/lib/gems
+
       - name: Setup Android NDK r25c
         uses: nttld/setup-ndk@v1
         id: setup-ndk
         with:
           ndk-version: r25c
 
-      - name: Build CRuby 3.1.7 (arm64-v8a)
+      - name: Clone mkxp-z-android-reworked (source of CRuby 3.1.7)
+        run: |
+          git clone --depth 1 https://github.com/BookerRues9/mkxp-z-android-reworked.git mkxpz
+
+      - name: Build CRuby for Android arm64
+        working-directory: mkxpz/app/jni
         env:
           ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
           ARCH: linux-x86_64
         run: |
-          sudo mkdir -p /var/lib/gems/3.1.0
-          sudo chmod -R 777 /var/lib/gems
-          git clone --depth 1 https://github.com/BookerRues9/mkxp-z-android-reworked.git mkxpz
-          cd mkxpz/app/jni
           chmod +x get_deps.sh
           ./get_deps.sh
           (cd mkxp-z && chmod +x make_xxd.sh && ./make_xxd.sh)
           make ABI=arm64-v8a -j4
 
-      - name: Build GDExtension linked to libruby.so
+      - name: Locate libruby.so and CRuby headers
+        run: |
+          RUBY_H=$(find mkxpz/app/jni -type f -path "*include/ruby-3.1.0/ruby.h" | head -1)
+          if [ -z "$RUBY_H" ]; then echo "ruby.h nao encontrado"; find mkxpz/app/jni -name "ruby.h" | head; exit 1; fi
+          RUBY_INC=$(dirname "$RUBY_H")
+          CFG=$(find "$RUBY_INC" -type f -path "*/ruby/config.h" | head -1)
+          if [ -z "$CFG" ]; then echo "config.h do Ruby nao encontrado"; exit 1; fi
+          RUBY_ARCH_INC=$(dirname "$(dirname "$CFG")")
+          RUBY_SO=$(find mkxpz/app/jni -type f -name "libruby.so" | head -1)
+          if [ -z "$RUBY_SO" ]; then echo "libruby.so nao encontrado"; exit 1; fi
+          mkdir -p gdextension/rgss3_ruby/bin
+          cp -L "$RUBY_SO" gdextension/rgss3_ruby/bin/libruby.so
+          echo "RUBY_INCLUDE=$GITHUB_WORKSPACE/$RUBY_INC" >> "$GITHUB_ENV"
+          echo "RUBY_ARCH_INCLUDE=$GITHUB_WORKSPACE/$RUBY_ARCH_INC" >> "$GITHUB_ENV"
+          echo "RUBY_LIB_DIR=$GITHUB_WORKSPACE/gdextension/rgss3_ruby/bin" >> "$GITHUB_ENV"
+          echo "headers: $RUBY_INC | arch: $RUBY_ARCH_INC | lib: $RUBY_SO"
+
+      - name: Clone godot-cpp
         working-directory: gdextension/rgss3_ruby
-        env:
-          ANDROID_HOME: /usr/local/lib/android/sdk
-          ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
         run: |
           git clone --depth 1 -b 4.4 https://github.com/godotengine/godot-cpp.git
-          RUBY_H=$(find ../../mkxpz/app/jni -name "ruby.h" | grep "include/ruby-" | head -n 1)
-          CFG_H=$(find ../../mkxpz/app/jni -name "config.h" | grep "ruby/config.h" | head -n 1)
-          LIB_SO=$(find ../../mkxpz/app -name "libruby.so" | head -n 1)
-          export RUBY_INCLUDE=$(dirname "$RUBY_H")
-          export RUBY_ARCH_INCLUDE=$(dirname $(dirname "$CFG_H"))
-          export RUBY_LIB_DIR=$(dirname "$LIB_SO")
-          echo "RUBY_INCLUDE=$RUBY_INCLUDE"
-          echo "RUBY_ARCH_INCLUDE=$RUBY_ARCH_INCLUDE"
-          echo "RUBY_LIB_DIR=$RUBY_LIB_DIR"
-          mkdir -p "$ANDROID_HOME/ndk"
-          ln -sfn "$ANDROID_NDK_ROOT" "$ANDROID_HOME/ndk/23.2.8568313"
-          scons platform=android arch=arm64 target=template_release -j4
-          cp "$LIB_SO" bin/libruby.so
-          cp bin/librgss3_ruby.android.template_release.arm64.so bin/librgss3_ruby.android.template_debug.arm64.so
-          ls -lh bin/
 
-      - name: Upload RGSS3 CRuby binaries
+      - name: Build GDExtension Android arm64
+        working-directory: gdextension/rgss3_ruby
+        env:
+          NDK_PATH: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          # godot-cpp prefere $ANDROID_HOME/ndk/<versao>; aponta para o NDK r25c instalado
+          mkdir -p "$HOME/fakesdk/ndk"
+          ln -sfn "$NDK_PATH" "$HOME/fakesdk/ndk/r25c"
+          export ANDROID_NDK_ROOT="$NDK_PATH"
+          scons platform=android arch=arm64 target=template_release ANDROID_HOME="$HOME/fakesdk" ndk_version=r25c -j4
+          ls -la bin
+
+      - name: Make debug copy with the right name
+        working-directory: gdextension/rgss3_ruby/bin
+        run: |
+          cp librgss3_ruby.android.template_release.arm64.so librgss3_ruby.android.template_debug.arm64.so
+          ls -la
+
+      - name: Upload compiled libraries
         uses: actions/upload-artifact@v4
         with:
           name: rgss3-cruby-android-arm64
-          path: gdextension/rgss3_ruby/bin/*
+          path: |
+            gdextension/rgss3_ruby/bin/librgss3_ruby.android.template_release.arm64.so
+            gdextension/rgss3_ruby/bin/librgss3_ruby.android.template_debug.arm64.so
+            gdextension/rgss3_ruby/bin/libruby.so
